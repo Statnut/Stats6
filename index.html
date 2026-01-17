@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Hockey Stat Sheet</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+body { font-family: system-ui; margin: 0; padding: 10px; }
+.hidden { display:none; }
+button { margin: 4px; }
+section { border:1px solid #ccc; padding:10px; margin-top:10px; }
+nav button { margin-right:6px; }
+</style>
+</head>
+<body>
+
+<h1>Hockey Stat Sheet</h1>
+
+<!-- TABS -->
+<nav>
+  <button onclick="showTab('seasonTab')">Seasons</button>
+  <button onclick="showTab('teamsTab')">Teams</button>
+  <button onclick="showTab('rosterTab')">Roster</button>
+  <button onclick="showTab('newGameTab')">New Game</button>
+  <button id="gameTabBtn" onclick="showTab('gameTab')" disabled>Game</button>
+</nav>
+
+<!-- SEASONS -->
+<section id="seasonTab">
+  <h2>Season</h2>
+  <input id="seasonInput" placeholder="Season name">
+  <button onclick="addSeason()">Add Season</button>
+  <div id="seasonList"></div>
+</section>
+
+<!-- TEAMS -->
+<section id="teamsTab" class="hidden">
+  <h2>Teams</h2>
+  <input id="teamName" placeholder="Team name">
+  <input id="teamAbbr" placeholder="Abbr" maxlength="4">
+  <button onclick="addTeam()">Add Team</button>
+  <div id="teamList"></div>
+</section>
+
+<!-- ROSTER -->
+<section id="rosterTab" class="hidden">
+  <h2>Roster</h2>
+  <select id="teamSelect" onchange="renderRoster()"></select><br>
+  <input id="playerName" placeholder="Player name">
+  <select id="playerPosition">
+    <option value="F">Forward</option>
+    <option value="D">Defense</option>
+    <option value="G">Goalie</option>
+  </select>
+  <button onclick="addPlayer()">Add Player</button>
+  <ul id="rosterList"></ul>
+</section>
+
+<!-- NEW GAME -->
+<section id="newGameTab" class="hidden">
+  <h2>New Game</h2>
+  <select id="homeTeam"></select>
+  <select id="awayTeam"></select><br>
+  <label><input type="checkbox" id="playoffToggle"> Playoff Game</label><br>
+  <button onclick="startGame()">Start Game</button>
+</section>
+
+<!-- GAME -->
+<section id="gameTab" class="hidden">
+  <h2>Game</h2>
+
+  <div id="scoreboard"></div>
+  <div id="periodDisplay"></div>
+  <div id="clockDisplay"></div>
+  <div id="shotDisplay"></div>
+
+  <button onclick="tickClock()">-1:00</button>
+  <button onclick="advancePeriod()">Advance Period</button><br>
+
+  <button onclick="openGoal('home')">Home Goal</button>
+  <button onclick="openGoal('away')">Away Goal</button>
+  <button onclick="addShot('home')">Home Shot</button>
+  <button onclick="addShot('away')">Away Shot</button>
+  <button onclick="openPenalty('home')">Home Penalty</button>
+  <button onclick="openPenalty('away')">Away Penalty</button>
+
+  <h3>Goal Log</h3>
+  <ul id="goalLog"></ul>
+
+  <h3>Penalty Log</h3>
+  <ul id="penaltyLog"></ul>
+</section>
+
+<!-- GOAL MODAL -->
+<div id="goalModal" class="hidden">
+<section>
+<h3>Add Goal</h3>
+<div id="goalTeamLabel"></div>
+<select id="goalScorer"></select>
+<select id="goalAssist1"><option value="">No Assist</option></select>
+<select id="goalAssist2"><option value="">No Assist</option></select>
+<select id="goalType">
+  <option>EV</option>
+  <option>PP</option>
+  <option>SH</option>
+  <option>EN</option>
+  <option>PS</option>
+</select>
+<button onclick="saveGoal()">Save Goal</button>
+<button onclick="closeGoal()">Cancel</button>
+</section>
+</div>
+
+<!-- PENALTY MODAL -->
+<div id="penaltyModal" class="hidden">
+<section>
+<h3>Add Penalty</h3>
+<div id="penaltyTeamLabel"></div>
+<select id="penaltyPlayer"></select>
+<select id="penaltyType"></select>
+<button onclick="savePenalty()">Save Penalty</button>
+<button onclick="closePenalty()">Cancel</button>
+</section>
+</div>
+
+<script>
+/* ---------------- STATE ---------------- */
+const PENALTIES={
+"Tripping":2,"Slashing":2,"Hooking":2,"Holding":2,"Interference":2,
+"Roughing":2,"High-Sticking":2,"Too Many Men":2,
+"Fighting":5,"Misconduct":10
+};
+
+const state={
+seasons:[],
+teams:{},
+rosters:{},
+currentGame:null,
+goalCtx:null,
+penaltyCtx:null
+};
+
+/* ---------------- TABS ---------------- */
+function showTab(id){
+document.querySelectorAll("section").forEach(s=>s.classList.add("hidden"));
+document.getElementById(id).classList.remove("hidden");
+}
+
+/* ---------------- ADMIN ---------------- */
+function addSeason(){
+const n=seasonInput.value.trim(); if(!n)return;
+state.seasons.push(n);
+seasonList.innerHTML=state.seasons.map(s=>`<div>${s}</div>`).join("");
+seasonInput.value="";
+}
+
+function addTeam(){
+const n=teamName.value.trim(),a=teamAbbr.value.trim().toUpperCase();
+if(!n||!a)return;
+state.teams[n]={abbr:a};
+state.rosters[n]=[];
+renderTeams();
+teamName.value=teamAbbr.value="";
+}
+
+function renderTeams(){
+teamList.innerHTML="";
+teamSelect.innerHTML="";
+homeTeam.innerHTML="";
+awayTeam.innerHTML="";
+Object.keys(state.teams).forEach(t=>{
+teamList.innerHTML+=`<div>${t} (${state.teams[t].abbr})</div>`;
+teamSelect.innerHTML+=`<option>${t}</option>`;
+homeTeam.innerHTML+=`<option>${t}</option>`;
+awayTeam.innerHTML+=`<option>${t}</option>`;
+});
+renderRoster();
+}
+
+function addPlayer(){
+const t=teamSelect.value,n=playerName.value.trim(),p=playerPosition.value;
+if(!n)return;
+state.rosters[t].push({name:n,pos:p});
+playerName.value="";
+renderRoster();
+}
+
+function renderRoster(){
+const t=teamSelect.value;
+rosterList.innerHTML=(state.rosters[t]||[]).map(p=>`<li>${p.name} — ${p.pos}</li>`).join("");
+}
+
+/* ---------------- GAME ---------------- */
+function startGame(){
+const h=homeTeam.value,a=awayTeam.value;
+state.currentGame={
+home:h,away:a,
+homeAbbr:state.teams[h].abbr,
+awayAbbr:state.teams[a].abbr,
+homeScore:0,awayScore:0,
+homeShots:0,awayShots:0,
+period:1,clock:20,phase:"REG",
+isPlayoff:playoffToggle.checked,
+otCount:0,goals:[],penalties:[]
+};
+gameTabBtn.disabled=false;
+showTab("gameTab");
+updateDisplay();
+}
+
+function updateDisplay(){
+const g=state.currentGame;
+scoreboard.innerText=`${g.homeAbbr} ${g.homeScore} – ${g.awayScore} ${g.awayAbbr}`;
+periodDisplay.innerText=g.phase==="REG"?`Period ${g.period}`:`OT${g.otCount}`;
+clockDisplay.innerText=`Clock ${g.clock}:00`;
+shotDisplay.innerText=`Shots: ${g.homeShots} – ${g.awayShots}`;
+}
+
+function tickClock(){
+const g=state.currentGame;
+if(g.clock>0)g.clock--;
+if(g.clock===0)evaluateGame();
+updateDisplay();
+}
+
+function advancePeriod(){
+const g=state.currentGame;
+if(g.phase==="REG"){
+if(g.period<3){g.period++;g.clock=20;}
+else evaluateGame();
+}else evaluateGame();
+updateDisplay();
+}
+
+/* ---------------- GOALS ---------------- */
+function openGoal(team){
+state.goalCtx=team;
+const g=state.currentGame;
+goalTeamLabel.innerText=`Team: ${team==="home"?g.homeAbbr:g.awayAbbr}`;
+goalScorer.innerHTML="";
+goalAssist1.innerHTML='<option value="">No Assist</option>';
+goalAssist2.innerHTML='<option value="">No Assist</option>';
+state.rosters[team==="home"?g.home:g.away].forEach(p=>{
+goalScorer.innerHTML+=`<option>${p.name}</option>`;
+goalAssist1.innerHTML+=`<option>${p.name}</option>`;
+goalAssist2.innerHTML+=`<option>${p.name}</option>`;
+});
+goalModal.classList.remove("hidden");
+}
+
+function saveGoal(){
+const g=state.currentGame;
+state.goalCtx==="home"?g.homeScore++:g.awayScore++;
+g.goals.push({
+team:state.goalCtx,
+scorer:goalScorer.value,
+a1:goalAssist1.value,
+a2:goalAssist2.value,
+type:goalType.value,
+period:periodDisplay.innerText,
+time:g.clock
+});
+renderGoals();
+closeGoal();
+evaluateGame();
+updateDisplay();
+}
+
+function renderGoals(){
+goalLog.innerHTML=state.currentGame.goals.map(g=>{
+const assists=[g.a1,g.a2].filter(Boolean).join(", ");
+return `<li>${g.scorer}${assists?` (${assists})`:""} [${g.type}]</li>`;
+}).join("");
+}
+
+function closeGoal(){goalModal.classList.add("hidden");}
+
+/* ---------------- SHOTS ---------------- */
+function addShot(team){
+team==="home"?state.currentGame.homeShots++:state.currentGame.awayShots++;
+updateDisplay();
+}
+
+/* ---------------- PENALTIES ---------------- */
+function openPenalty(team){
+state.penaltyCtx=team;
+penaltyTeamLabel.innerText=`Team: ${team}`;
+penaltyPlayer.innerHTML="";
+state.rosters[team==="home"?state.currentGame.home:state.currentGame.away]
+.forEach(p=>penaltyPlayer.innerHTML+=`<option>${p.name}</option>`);
+penaltyPlayer.innerHTML+=`<option>Bench</option>`;
+penaltyType.innerHTML="";
+Object.keys(PENALTIES).forEach(p=>penaltyType.innerHTML+=`<option>${p}</option>`);
+penaltyModal.classList.remove("hidden");
+}
+
+function savePenalty(){
+const g=state.currentGame;
+g.penalties.push({
+player:penaltyPlayer.value,
+type:penaltyType.value,
+minutes:PENALTIES[penaltyType.value]
+});
+penaltyLog.innerHTML=g.penalties.map(p=>`<li>${p.player} – ${p.type}</li>`).join("");
+closePenalty();
+}
+
+function closePenalty(){penaltyModal.classList.add("hidden");}
+
+/* ---------------- FLOW ---------------- */
+function evaluateGame(){
+const g=state.currentGame;
+if(g.phase==="REG"&&g.period===3&&g.clock===0){
+if(g.homeScore!==g.awayScore){alert("Game Final");return;}
+g.phase="OT";g.otCount=1;g.clock=g.isPlayoff?20:5;
+}
+else if(g.phase==="OT"&&g.clock===0){
+if(g.homeScore!==g.awayScore){alert("Game Final");return;}
+if(g.isPlayoff){g.otCount++;g.clock=20;}
+else alert("Shootout");
+}
+}
+</script>
+
+</body>
+</html>
